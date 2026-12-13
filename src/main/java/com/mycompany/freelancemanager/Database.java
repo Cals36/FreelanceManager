@@ -24,6 +24,16 @@ public class Database {
             s.execute("CREATE TABLE IF NOT EXISTS time_entries ("
                     + "id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id), "
                     + "started INTEGER NOT NULL, ended INTEGER)");
+            s.execute("CREATE TABLE IF NOT EXISTS invoices ("
+                    + "id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL REFERENCES clients(id), "
+                    + "created TEXT NOT NULL)");
+            s.execute("CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT)");
+            // Upgrade databases made before invoicing, without losing their data
+            try (ResultSet r = c.getMetaData().getColumns(null, null, "time_entries", "invoice_id")) {
+                if (!r.next()) {
+                    s.execute("ALTER TABLE time_entries ADD COLUMN invoice_id INTEGER");
+                }
+            }
         }
     }
 
@@ -106,5 +116,70 @@ public class Database {
             }
         }
         return list;
+    }
+
+    public String setting(String name) throws SQLException {
+        try (Connection c = connect(); PreparedStatement p =
+                c.prepareStatement("SELECT value FROM settings WHERE name = ?")) {
+            p.setString(1, name);
+            try (ResultSet r = p.executeQuery()) {
+                return r.next() ? r.getString(1) : "";
+            }
+        }
+    }
+
+    public void saveSetting(String name, String value) throws SQLException {
+        update("INSERT OR REPLACE INTO settings(name, value) VALUES(?, ?)", name, value);
+    }
+
+    // Finished work for this client that hasn't been billed yet
+    public List<InvoiceLine> unbilled(int clientId) throws SQLException {
+        List<InvoiceLine> list = new ArrayList<>();
+        String sql = "SELECT t.id, p.title, p.rate, t.started, t.ended FROM time_entries t "
+                + "JOIN projects p ON p.id = t.project_id WHERE p.client_id = ? "
+                + "AND t.ended IS NOT NULL AND t.invoice_id IS NULL ORDER BY t.started";
+        try (Connection c = connect(); PreparedStatement p = c.prepareStatement(sql)) {
+            p.setInt(1, clientId);
+            try (ResultSet r = p.executeQuery()) {
+                while (r.next()) {
+                    TimeEntry entry = new TimeEntry(r.getString(2), new BigDecimal(r.getString(3)),
+                            Instant.ofEpochSecond(r.getLong(4)), r.getLong(5) - r.getLong(4), false);
+                    list.add(new InvoiceLine(r.getInt(1), entry));
+                }
+            }
+        }
+        return list;
+    }
+
+    public int nextInvoiceNumber() throws SQLException {
+        try (Connection c = connect(); Statement s = c.createStatement();
+             ResultSet r = s.executeQuery("SELECT COALESCE(MAX(id), 0) + 1 FROM invoices")) {
+            return r.getInt(1);
+        }
+    }
+
+    // One transaction: the invoice and its billed entries are saved together or not at all
+    public void recordInvoice(int number, int clientId, List<InvoiceLine> lines)
+            throws SQLException {
+        try (Connection c = connect()) {
+            c.setAutoCommit(false);
+            try (PreparedStatement add = c.prepareStatement(
+                    "INSERT INTO invoices(id, client_id, created) VALUES(?, ?, date('now', 'localtime'))");
+                 PreparedStatement mark = c.prepareStatement(
+                    "UPDATE time_entries SET invoice_id = ? WHERE id = ?")) {
+                add.setInt(1, number);
+                add.setInt(2, clientId);
+                add.executeUpdate();
+                for (InvoiceLine line : lines) {
+                    mark.setInt(1, number);
+                    mark.setInt(2, line.entryId());
+                    mark.executeUpdate();
+                }
+                c.commit();
+            } catch (SQLException ex) {
+                c.rollback();
+                throw ex;
+            }
+        }
     }
 }

@@ -22,7 +22,12 @@ public class App {
         TimerPanel timer = new TimerPanel(db);
         tabs.addTab("Timer", timer);
         // Reload on tab change so new projects appear in the timer's list
-        tabs.addChangeListener(e -> timer.reload());
+        InvoicePanel invoices = new InvoicePanel(db);
+        tabs.addTab("Invoices", invoices);
+        tabs.addChangeListener(e -> {
+            timer.reload();
+            invoices.reload();
+        });
         refresh();
         frame.add(tabs);
         frame.setSize(750, 450);
