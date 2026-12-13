@@ -18,3 +18,7 @@ Open the folder in Apache NetBeans, then Build and Run. Data is saved to `freela
 - [ ] Earnings dashboard
 - [ ] Edit and delete records
 - [ ] Tests and Windows installer
+
+## Example invoice
+
+![Example PDF invoice](docs/invoice-example.png)
