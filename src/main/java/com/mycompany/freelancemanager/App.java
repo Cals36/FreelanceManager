@@ -4,6 +4,7 @@ import java.awt.BorderLayout;
 import java.awt.FlowLayout;
 import java.math.BigDecimal;
 import java.sql.SQLException;
+import java.util.List;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 
@@ -13,6 +14,9 @@ public class App {
     private final DefaultTableModel clientRows = model("Name", "Email");
     private final DefaultTableModel projectRows = model("Client", "Project", "Rate (R/hour)");
     private final JComboBox<Client> clientPicker = new JComboBox<>();
+
+    private List<Client> shownClients = List.of();
+    private List<Project> shownProjects = List.of();
 
     public App() throws SQLException {
         db = new Database();
@@ -28,9 +32,12 @@ public class App {
             timer.reload();
             invoices.reload();
         });
+        DashboardPanel dashboard = new DashboardPanel(db);
+        tabs.addTab("Dashboard", dashboard);
+        tabs.addChangeListener(e -> dashboard.reload());
         refresh();
         frame.add(tabs);
-        frame.setSize(750, 450);
+        frame.setSize(900, 500);
         frame.setLocationRelativeTo(null); // centre on screen
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
     }
@@ -49,7 +56,40 @@ public class App {
                 save(() -> db.addClient(name.getText().trim(), mail), name, email);
             }
         });
-        return panel(clientRows, new JLabel("Name"), name, new JLabel("Email"), email, add);
+        JButton edit = new JButton("Edit");
+        JButton delete = new JButton("Delete");
+        JPanel panel = panel(clientRows, new JLabel("Name"), name, new JLabel("Email"), email,
+                add, edit, delete);
+        JTable table = tableIn(panel);
+        edit.addActionListener(e -> {
+            int row = table.getSelectedRow();
+            if (row < 0) {
+                warn("Select a client first.");
+                return;
+            }
+            Client c = shownClients.get(row);
+            JTextField newName = new JTextField(c.name());
+            JTextField newEmail = new JTextField(c.email());
+            if (confirm("Edit client", "Name", newName, "Email", newEmail)) {
+                String mail = newEmail.getText().trim();
+                if (newName.getText().isBlank() || !mail.isEmpty()
+                        && !mail.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) {
+                    warn("Enter a name and a valid email.");
+                } else {
+                    save(() -> db.editClient(c.id(), newName.getText().trim(), mail));
+                }
+            }
+        });
+        delete.addActionListener(e -> {
+            int row = table.getSelectedRow();
+            if (row < 0) {
+                warn("Select a client first.");
+            } else if (confirm("Delete " + shownClients.get(row).name() + "?")) {
+                int id = shownClients.get(row).id();
+                save(() -> db.deleteClient(id));
+            }
+        });
+        return panel;
     }
 
     private JPanel projectsPanel() {
@@ -69,8 +109,51 @@ public class App {
                         new BigDecimal(amount)), title, rate);
             }
         });
-        return panel(projectRows, clientPicker, new JLabel("Title"), title,
-                new JLabel("Rate"), rate, add);
+        JButton edit = new JButton("Edit");
+        JButton delete = new JButton("Delete");
+        JPanel panel = panel(projectRows, clientPicker, new JLabel("Title"), title,
+                new JLabel("Rate"), rate, add, edit, delete);
+        JTable table = tableIn(panel);
+        edit.addActionListener(e -> {
+            int row = table.getSelectedRow();
+            if (row < 0) {
+                warn("Select a project first.");
+                return;
+            }
+            Project p = shownProjects.get(row);
+            JTextField newTitle = new JTextField(p.title());
+            JTextField newRate = new JTextField(p.hourlyRate().toPlainString());
+            if (confirm("Edit project", "Title", newTitle, "Rate (new sessions only)", newRate)) {
+                String amount = newRate.getText().trim().replace(',', '.');
+                if (newTitle.getText().isBlank() || !amount.matches("\\d{1,7}(\\.\\d{1,2})?")) {
+                    warn("Enter a title and a rate such as 250 or 250.50.");
+                } else {
+                    save(() -> db.editProject(p.id(), newTitle.getText().trim(),
+                            new BigDecimal(amount)));
+                }
+            }
+        });
+        delete.addActionListener(e -> {
+            int row = table.getSelectedRow();
+            if (row < 0) {
+                warn("Select a project first.");
+            } else if (confirm("Delete " + shownProjects.get(row).title() + "?")) {
+                int id = shownProjects.get(row).id();
+                save(() -> db.deleteProject(id));
+            }
+        });
+        return panel;
+    }
+
+    private JTable tableIn(JPanel panel) {
+        JScrollPane scroll = (JScrollPane) panel.getComponent(0);
+        return (JTable) scroll.getViewport().getView();
+    }
+
+    private boolean confirm(String title, Object... content) {
+        Object message = content.length == 0 ? title : content;
+        return JOptionPane.showConfirmDialog(frame, message, "Please confirm",
+                JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION;
     }
 
     // Table on top, input row underneath
@@ -107,19 +190,24 @@ public class App {
             }
             refresh();
         } catch (SQLException ex) {
-            warn("Database error: " + ex.getMessage());
+            // SQLite reports a blocked delete as a foreign key failure
+            warn(ex.getMessage().contains("FOREIGN KEY")
+                    ? "It still has linked projects, time or invoices, so it can't be deleted."
+                    : "Database error: " + ex.getMessage());
         }
     }
 
     private void refresh() throws SQLException {
         clientRows.setRowCount(0);
         clientPicker.removeAllItems();
-        for (Client c : db.clients()) {
+        shownClients = db.clients();
+        for (Client c : shownClients) {
             clientRows.addRow(new Object[]{c.name(), c.email()});
             clientPicker.addItem(c);
         }
         projectRows.setRowCount(0);
-        for (Project p : db.projects()) {
+        shownProjects = db.projects();
+        for (Project p : shownProjects) {
             projectRows.addRow(new Object[]{p.clientName(), p.title(), p.hourlyRate().toPlainString()});
         }
     }

@@ -28,6 +28,14 @@ public class Database {
                     + "id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL REFERENCES clients(id), "
                     + "created TEXT NOT NULL)");
             s.execute("CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT)");
+            // Each session keeps its own rate, so editing a project can't rewrite past earnings
+            try (ResultSet r = c.getMetaData().getColumns(null, null, "time_entries", "rate")) {
+                if (!r.next()) {
+                    s.execute("ALTER TABLE time_entries ADD COLUMN rate TEXT");
+                    s.execute("UPDATE time_entries SET rate = "
+                            + "(SELECT rate FROM projects WHERE projects.id = project_id)");
+                }
+            }
             // Upgrade databases made before invoicing, without losing their data
             try (ResultSet r = c.getMetaData().getColumns(null, null, "time_entries", "invoice_id")) {
                 if (!r.next()) {
@@ -55,12 +63,12 @@ public class Database {
     }
 
     // Placeholders (?) protect against SQL injection
-    private void update(String sql, Object... values) throws SQLException {
+    private int update(String sql, Object... values) throws SQLException {
         try (Connection c = connect(); PreparedStatement p = c.prepareStatement(sql)) {
             for (int i = 0; i < values.length; i++) {
                 p.setObject(i + 1, values[i]);
             }
-            p.executeUpdate();
+            return p.executeUpdate();
         }
     }
 
@@ -90,8 +98,9 @@ public class Database {
     }
 
     public void startTimer(int projectId) throws SQLException {
-        update("INSERT INTO time_entries(project_id, started) VALUES(?, ?)",
-                projectId, Instant.now().getEpochSecond());
+        update("INSERT INTO time_entries(project_id, started, rate) "
+                + "SELECT id, ?, rate FROM projects WHERE id = ?",
+                Instant.now().getEpochSecond(), projectId);
     }
 
     public void stopTimer() throws SQLException {
@@ -99,23 +108,50 @@ public class Database {
                 Instant.now().getEpochSecond());
     }
 
-    // Newest first; a running entry is measured up to the current time
-    public List<TimeEntry> timeEntries() throws SQLException {
-        List<TimeEntry> list = new ArrayList<>();
-        String sql = "SELECT p.title, p.rate, t.started, t.ended FROM time_entries t "
-                + "JOIN projects p ON p.id = t.project_id ORDER BY t.id DESC";
+    // Newest first; a running session is measured up to the current time
+    public List<Session> sessions() throws SQLException {
+        List<Session> list = new ArrayList<>();
+        String sql = "SELECT t.id, c.name, t.invoice_id, p.title, t.rate, t.started, t.ended "
+                + "FROM time_entries t JOIN projects p ON p.id = t.project_id "
+                + "JOIN clients c ON c.id = p.client_id ORDER BY t.id DESC";
         try (Connection c = connect(); Statement s = c.createStatement();
              ResultSet r = s.executeQuery(sql)) {
             while (r.next()) {
-                long started = r.getLong(3);
-                long ended = r.getLong(4);
+                long started = r.getLong(6);
+                long ended = r.getLong(7);
                 boolean running = r.wasNull();
                 long end = running ? Instant.now().getEpochSecond() : ended;
-                list.add(new TimeEntry(r.getString(1), new BigDecimal(r.getString(2)),
-                        Instant.ofEpochSecond(started), end - started, running));
+                r.getInt(3);
+                boolean billed = !r.wasNull();
+                list.add(new Session(r.getInt(1), r.getString(2), billed,
+                        new TimeEntry(r.getString(4), new BigDecimal(r.getString(5)),
+                                Instant.ofEpochSecond(started), end - started, running)));
             }
         }
         return list;
+    }
+
+    public void editClient(int id, String name, String email) throws SQLException {
+        update("UPDATE clients SET name = ?, email = ? WHERE id = ?", name, email, id);
+    }
+
+    public void editProject(int id, String title, BigDecimal rate) throws SQLException {
+        update("UPDATE projects SET title = ?, rate = ? WHERE id = ?",
+                title, rate.toPlainString(), id);
+    }
+
+    // Foreign keys stop these from removing records that others depend on
+    public void deleteClient(int id) throws SQLException {
+        update("DELETE FROM clients WHERE id = ?", id);
+    }
+
+    public void deleteProject(int id) throws SQLException {
+        update("DELETE FROM projects WHERE id = ?", id);
+    }
+
+    // Returns false for billed time, which must stay as proof of the invoice
+    public boolean deleteSession(int id) throws SQLException {
+        return update("DELETE FROM time_entries WHERE id = ? AND invoice_id IS NULL", id) == 1;
     }
 
     public String setting(String name) throws SQLException {
@@ -135,7 +171,7 @@ public class Database {
     // Finished work for this client that hasn't been billed yet
     public List<InvoiceLine> unbilled(int clientId) throws SQLException {
         List<InvoiceLine> list = new ArrayList<>();
-        String sql = "SELECT t.id, p.title, p.rate, t.started, t.ended FROM time_entries t "
+        String sql = "SELECT t.id, p.title, t.rate, t.started, t.ended FROM time_entries t "
                 + "JOIN projects p ON p.id = t.project_id WHERE p.client_id = ? "
                 + "AND t.ended IS NOT NULL AND t.invoice_id IS NULL ORDER BY t.started";
         try (Connection c = connect(); PreparedStatement p = c.prepareStatement(sql)) {

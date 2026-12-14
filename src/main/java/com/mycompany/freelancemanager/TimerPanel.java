@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 
@@ -26,6 +27,9 @@ public class TimerPanel extends JPanel {
         }
     };
 
+    private final JTable table = new JTable(rows);
+    private List<Session> shown = List.of();
+
     // Shows "Client - Project" in the drop-down while keeping the id
     private record Choice(Project project) {
         @Override
@@ -41,8 +45,11 @@ public class TimerPanel extends JPanel {
         controls.add(picker);
         controls.add(start);
         controls.add(stop);
+        JButton delete = new JButton("Delete selected");
+        controls.add(delete);
         controls.add(total);
-        add(new JScrollPane(new JTable(rows)), BorderLayout.CENTER);
+        delete.addActionListener(e -> deleteSelected());
+        add(new JScrollPane(table), BorderLayout.CENTER);
         add(controls, BorderLayout.SOUTH);
 
         start.addActionListener(e -> {
@@ -78,12 +85,22 @@ public class TimerPanel extends JPanel {
         try {
             BigDecimal sum = BigDecimal.ZERO;
             boolean running = false;
+            // Remember the selection, because the table is rebuilt every second
+            int row = table.getSelectedRow();
+            int selected = row < 0 ? -1 : shown.get(row).id();
             rows.setRowCount(0);
-            for (TimeEntry t : db.timeEntries()) {
+            shown = db.sessions();
+            for (Session session : shown) {
+                TimeEntry t = session.entry();
                 rows.addRow(new Object[]{t.project(), DATE.format(t.started()),
                     t.duration(), t.earned().toPlainString()});
                 sum = sum.add(t.earned());
                 running |= t.running();
+            }
+            for (int i = 0; i < shown.size(); i++) {
+                if (shown.get(i).id() == selected) {
+                    table.setRowSelectionInterval(i, i);
+                }
             }
             total.setText("Total earned: R" + sum.toPlainString());
             // Only one timer may run at a time
@@ -91,6 +108,23 @@ public class TimerPanel extends JPanel {
             stop.setEnabled(running);
         } catch (SQLException ex) {
             warn(ex);
+        }
+    }
+
+    private void deleteSelected() {
+        int row = table.getSelectedRow();
+        if (row < 0) {
+            JOptionPane.showMessageDialog(this, "Select a session first.");
+            return;
+        }
+        int id = shown.get(row).id();
+        if (JOptionPane.showConfirmDialog(this, "Delete this session?", "Confirm",
+                JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
+            change(() -> {
+                if (!db.deleteSession(id)) {
+                    JOptionPane.showMessageDialog(this, "Invoiced time can't be deleted.");
+                }
+            });
         }
     }
 

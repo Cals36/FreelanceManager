@@ -59,7 +59,7 @@ public class InvoicePdf {
 
     private void text(String value, float x, int size, boolean heavy) throws IOException {
         // The built-in font can't draw emoji or control characters
-        String safe = value.replaceAll("[^\\x20-\\x7E\\xA0-\\xFF]", "?");
+        String safe = value.replaceAll("[^\\x20-\\x7E\\xA0-\\xFF]", "").strip();
         page.beginText();
         page.setFont(heavy ? bold : regular, size);
         page.newLineAtOffset(x, y);
