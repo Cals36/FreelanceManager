@@ -17,7 +17,11 @@ Java 17, Swing, SQLite (JDBC), Apache PDFBox, Maven
 Open the folder in Apache NetBeans, then Build and Run. Data is saved to `freelance.db` in your home folder.
 
 ## Roadmap
-- [ ] Tests and Windows installer
+- ✅ Phase 1: Clients and projects
+- ✅ Phase 2: Work timer
+- ✅ Phase 3: PDF invoices
+- ✅ Phase 4: Earnings dashboard, editing and deleting records
+- ⬜ Phase 5: Backups, tests, Windows installer and first release
 
 ## Example invoice
 
