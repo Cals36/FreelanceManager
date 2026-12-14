@@ -22,7 +22,10 @@ Open the folder in Apache NetBeans, then Build and Run. Data is saved to `freela
 - ✅ Phase 2: Work timer
 - ✅ Phase 3: PDF invoices
 - ✅ Phase 4: Earnings dashboard, editing and deleting records
-- ⬜ Phase 5: Backups, tests, Windows installer and first release
+- ✅ Phase 5: Backups, tests, Windows installer and first release
+
+## Download
+[Get the latest Windows installer](https://github.com/Cals36/FreelanceManager/releases/latest)
 
 ## Example invoice
 
