@@ -9,10 +9,15 @@ import java.util.List;
 /** All SQL lives here, so the UI never talks to the database directly. */
 public class Database {
     // Stored in the home folder so "mvn clean" can't delete your data
-    private static final String URL =
-            "jdbc:sqlite:" + System.getProperty("user.home") + "/freelance.db";
+    private final String url;
 
     public Database() throws SQLException {
+        this(System.getProperty("user.home") + "/freelance.db");
+    }
+
+    // Tests pass a temporary file so they never touch real data
+    public Database(String file) throws SQLException {
+        url = "jdbc:sqlite:" + file;
         try (Connection c = connect(); Statement s = c.createStatement()) {
             s.execute("CREATE TABLE IF NOT EXISTS clients ("
                     + "id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT)");
@@ -46,7 +51,7 @@ public class Database {
     }
 
     private Connection connect() throws SQLException {
-        Connection c = DriverManager.getConnection(URL);
+        Connection c = DriverManager.getConnection(url);
         try (Statement s = c.createStatement()) {
             s.execute("PRAGMA foreign_keys = ON"); // off by default in SQLite
         }

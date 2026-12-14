@@ -9,6 +9,7 @@ A desktop app for freelancers to manage clients, projects and billable time.
 - PDF invoices for unbilled time
 - Earnings dashboard by client and month
 - Edit and delete records, with billed history protected
+- Automatic daily backups (the last 7 are kept)
 
 ## Built with
 Java 17, Swing, SQLite (JDBC), Apache PDFBox, Maven

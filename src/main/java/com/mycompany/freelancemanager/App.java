@@ -2,7 +2,9 @@ package com.mycompany.freelancemanager;
 
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.List;
 import javax.swing.*;
@@ -19,6 +21,12 @@ public class App {
     private List<Project> shownProjects = List.of();
 
     public App() throws SQLException {
+        // Back up before the database is opened or upgraded
+        try {
+            Backup.run(Path.of(System.getProperty("user.home")));
+        } catch (IOException ex) {
+            warn("The backup failed: " + ex.getMessage());
+        }
         db = new Database();
         JTabbedPane tabs = new JTabbedPane();
         tabs.addTab("Clients", clientsPanel());
